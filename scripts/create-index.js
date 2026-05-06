@@ -18,6 +18,9 @@ const EMBED_CONCURRENCY = 5; // appels d'embedding en parallèle max
 // --- Fonctions utilitaires ---
 
 function chunkWithOverlap(text, size, overlap) {
+  if (!text || text.trim().length === 0) return [];
+  if (overlap >= size) throw new Error('overlap doit être inférieur à chunkSize');
+
   const words = text.split(' ');
   const chunks = [];
   let i = 0;
@@ -28,12 +31,27 @@ function chunkWithOverlap(text, size, overlap) {
   return chunks.filter(c => c.trim().length > 0);
 }
 
-async function embedText(text) {
-  // TODO : appeler l'API d'embedding Mistral
-  // Endpoint : https://api.mistral.ai/v1/embeddings
-  // Modèle : "mistral-embed"
-  // Retourner le vecteur (tableau de nombres)
+// Lit tous les .txt/.md/.pdf de dir, retourne [{ filename, text }]
+async function loadCorpus(dir) {
+  // TODO : lire les fichiers du dossier avec readdirSync
+  // TODO : filtrer .txt, .md, .pdf
+  // TODO : pour chaque fichier, extraire le texte :
+  //        - .pdf → pdfParse(readFileSync(path)).text
+  //        - autres → readFileSync(path, 'utf-8')
+  // TODO : retourner [{ filename, text }]
 
+  const files = readdirSync(dir)
+    .filter( file => file.endsWith('.txt') || file.endsWith('.pdf') || file.endsWith('.md'))
+    .map(async file => {
+      const buffer = readFileSync(join(dir, file));
+      const text = file.endsWith('.pdf') ? (await pdfParse(buffer)).text  : buffer.toString('utf-8');
+      return { filename: file, text };
+    })
+  
+  return await Promise.all(files);
+}
+
+async function embedText(text) {
   const url = `https://api.mistral.ai/v1/embeddings`;
   const response = await fetch(url, {
     method: 'POST',
@@ -50,11 +68,8 @@ async function embedText(text) {
   return data.data[0].embedding;
 }
 
-async function embedBatch(texts) {
-  // TODO : appeler l'API d'embedding avec plusieurs textes à la fois
-  // L'API Mistral accepte un tableau dans "input"
-  // Retourner un tableau de vecteurs dans le même ordre
 
+async function embedBatch(texts) {
   const url = `https://api.mistral.ai/v1/embeddings`;
   const response = await fetch(url, {
     method: 'POST',
@@ -71,46 +86,32 @@ async function embedBatch(texts) {
   return data.data.map(d => d.embedding);
 }
 
-// --- Traitement d'un fichier ---
 
-async function processFile(filePath, indexName) {
-  const index = pinecone.index(indexName);
-  const filename = filePath.split(/[/\\]/).pop();
-  const buffer = readFileSync(filePath);
-  const text = filename.endsWith('.pdf')
-    ? (await pdfParse(buffer)).text
-    : buffer.toString('utf-8');
+async function embedAndIndex(chunks) {
+  // TODO : boucle par groupes de EMBED_CONCURRENCY
+  // TODO : Promise.all(group.map(c => embedText(c.text)))
+  // TODO : construire vecteurs { id: `${filename}-chunk-${chunkIndex}`, values, metadata: { text, source, chunkIndex } }
+  // TODO : upsert par lots de BATCH_SIZE → POST PINECONE_INDEX_HOST/vectors/upsert
+  // TODO : afficher progression "  Upsert X/Y..."
 
-  console.log(`\n→ Traitement de ${filename}...`);
-
-  // Découpage
-  const rawChunks = chunkWithOverlap(text, CHUNK_SIZE, OVERLAP);
-  console.log(`  ${rawChunks.length} chunks créés`);
-
-  // Embedding par lots concurrents
   const vectors = [];
-  for (let i = 0; i < rawChunks.length; i += EMBED_CONCURRENCY) {
-    const batch = rawChunks.slice(i, i + EMBED_CONCURRENCY);
+  console.log("Indexation en cours...")
 
-    // TODO : embedder chaque chunk du batch en parallèle avec Promise.all
-    // Construire un tableau de vecteurs Pinecone :
-    // { id: `${filename}-chunk-${index}`, values: vecteur, metadata: { text, source, chunkIndex } }
-    
-    const embeddings = await Promise.all(batch.map(text => embedText(text)));
-    const batchVectors = batch.map((text,j) => ({
-      id: `${filename}-chunk-${i + j}`,
+  for (let i = 0; i < chunks.length; i += EMBED_CONCURRENCY) {
+    const group = chunks.slice(i, i + EMBED_CONCURRENCY);
+    const texts = group.map(c => c.text);
+    const embeddings = await embedBatch(texts); // retourne [vecteur1, vecteur2, ...]
+
+    const batchVectors = group.map((chunk,j) => ({
+      id: `${chunk.filename}-chunk-${i + j}`,
       values: embeddings[j],
-      metadata: { text, source: filename, chunkIndex: i+j }
+      metadata: { text: chunk.text, source: chunk.filename, chunkIndex: i + j }
     }));
-    vectors.push(...batchVectors);
-  }
-
-  // Upsert dans Pinecone par lots
+      vectors.push(...batchVectors);
+    }
+  
   for (let i = 0; i < vectors.length; i += BATCH_SIZE) {
     const batch = vectors.slice(i, i + BATCH_SIZE);
-    // TODO : insérer le batch dans l'index Pinecone
-    // Afficher la progression : "  Upsert 50/247 vecteurs..."
-
     await fetch(`${process.env.PINECONE_INDEX_HOST}/vectors/upsert`, {
       method: 'POST',
       headers: {
@@ -122,7 +123,7 @@ async function processFile(filePath, indexName) {
     console.log(`  Upsert ${Math.min(i + BATCH_SIZE, vectors.length)}/${vectors.length} vecteurs...`);
   }
 
-  console.log(`  ✓ ${vectors.length} vecteurs indexés`);
+  console.log(`Indexation terminée : ${vectors.length} vecteurs indexés`);
   return vectors.length;
 }
 
@@ -132,27 +133,29 @@ async function main() {
   const INDEX_NAME = process.env.PINECONE_INDEX_NAME;
   const CORPUS_DIR = './corpus';
 
-  const files = readdirSync(CORPUS_DIR)
-    .filter(f => f.endsWith('.txt') || f.endsWith('.md') || f.endsWith('.pdf'))
-    .map(f => join(CORPUS_DIR, f));
+  const corpus = process.env.TEST_FILE
+    ? [{ filename: 'test.txt', text: Array(500).fill('Le RAG est une technique qui combine recherche vectorielle et génération de texte par un LLM pour produire des réponses précises basées sur des documents.').join(' ') }]
+    : await loadCorpus(CORPUS_DIR)
 
-  console.log(`Indexation de ${files.length} fichiers dans l'index "${INDEX_NAME}"`);
+  const chunks = corpus
+    .flatMap( file => {
+      let chunks = [];
+      const rawChunks = chunkWithOverlap(file.text,CHUNK_SIZE,OVERLAP);
+      for(let i=0;i<rawChunks.length;i++){
+        chunks.push({
+          filename: file.filename,
+          text: rawChunks[i],
+          chunkIndex: i
+        })
+      }
+      return chunks;
+    })
+  
+  console.log(`Chargements du corpus ... \n${corpus.length} fichiers trouvés, ${chunks.length} chunks créés`);
+  await embedAndIndex(chunks);
 
-  let total = 0;
-  for (const file of files) {
-    // TODO : appeler processFile et accumuler le total
-    // Gérer l'erreur si un fichier plante (continuer les autres)
-
-    try {
-      const count = await processFile(file,INDEX_NAME);
-      total += count;
-    } catch(err){
-      console.error(`  X Erreur sur ${file} :`, err.message);
-    }
-    
-  }
-
-  console.log(`\nIndexation terminée. ${total} vecteurs au total.`);
 }
 
 main().catch(console.error);
+
+export const CONFIG = { chunkSize: CHUNK_SIZE, overlap: OVERLAP, batchSize: BATCH_SIZE, embedConcurrency: EMBED_CONCURRENCY };
