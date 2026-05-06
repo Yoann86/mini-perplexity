@@ -1,0 +1,11 @@
+L'intelligence artificielle (IA) est un ensemble de théories et de techniques visant à réaliser des machines capables de simuler l'intelligence humaine.
+
+Les grands modèles de langage (LLM) sont des systèmes d'IA entraînés sur d'énormes quantités de texte. Ils peuvent générer du texte, répondre à des questions, traduire des langues et bien plus encore.
+
+Mistral AI est une entreprise française fondée en 2023 qui développe des modèles de langage open source et performants. Son modèle mistral-small est rapide et efficace pour de nombreuses tâches.
+
+Le RAG (Retrieval-Augmented Generation) est une technique qui combine la recherche dans une base documentaire avec la génération de texte par un LLM. Cela permet au modèle de répondre avec des informations précises issues de documents spécifiques.
+
+Les embeddings sont des représentations vectorielles de textes. Deux textes au sens proche auront des vecteurs proches dans l'espace vectoriel. C'est ce qui permet la recherche sémantique.
+
+Pinecone est une base de données vectorielle cloud. Elle permet de stocker des millions de vecteurs et de retrouver rapidement les plus proches d'un vecteur de requête.
