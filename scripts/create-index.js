@@ -13,7 +13,7 @@ const pinecone = new Pinecone({ apiKey: process.env.PINECONE_API_KEY });
 const CHUNK_SIZE = 400;   // tokens approximatifs
 const OVERLAP = 50;
 const BATCH_SIZE = 50;    // vecteurs par upsert Pinecone
-const EMBED_CONCURRENCY = 5; // appels d'embedding en parallèle max
+const EMBED_CONCURRENCY = 2; // appels d'embedding en parallèle max
 
 // --- Fonctions utilitaires ---
 
@@ -83,6 +83,13 @@ async function embedBatch(texts) {
     })
   });
   const data = await response.json();
+  if (!data.data) {
+    if (data.raw_status_code === 429) {
+      await new Promise(r => setTimeout(r, 2000));
+      return embedBatch(texts);
+    }
+    throw new Error(`Erreur API Mistral: ${data.message}`);
+  }
   return data.data.map(d => d.embedding);
 }
 
@@ -101,6 +108,7 @@ async function embedAndIndex(chunks) {
     const group = chunks.slice(i, i + EMBED_CONCURRENCY);
     const texts = group.map(c => c.text);
     const embeddings = await embedBatch(texts); // retourne [vecteur1, vecteur2, ...]
+    console.log(`  Embed ${Math.min(i + EMBED_CONCURRENCY, chunks.length)}/${chunks.length} chunks...`);
 
     const batchVectors = group.map((chunk,j) => ({
       id: `${chunk.filename}-chunk-${i + j}`,
@@ -108,8 +116,9 @@ async function embedAndIndex(chunks) {
       metadata: { text: chunk.text, source: chunk.filename, chunkIndex: i + j }
     }));
       vectors.push(...batchVectors);
+      await new Promise(r => setTimeout(r, 1000));
     }
-  
+
   for (let i = 0; i < vectors.length; i += BATCH_SIZE) {
     const batch = vectors.slice(i, i + BATCH_SIZE);
     await fetch(`${process.env.PINECONE_INDEX_HOST}/vectors/upsert`, {
