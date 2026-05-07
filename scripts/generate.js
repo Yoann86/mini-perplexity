@@ -21,7 +21,7 @@ export async function generateCompletion(query, context) {
     { role: 'user', content: query }
   ];
 
-  const data = await llmBreaker.call(() => withRetry(() => callChat(messages, { temperature: 0.1,max_tokens: 500 })));
+  const data = await llmBreaker.call(() => withRetry(() => callChat(messages, { temperature: 0.1,max_tokens: 5000 })));
 
   return { answer: data.choices[0].message.content, usage: data.usage };
 

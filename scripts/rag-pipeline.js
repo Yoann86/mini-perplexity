@@ -2,6 +2,10 @@ import 'dotenv/config';
 import { retrieveContext } from './rag-query.js';
 import { generateCompletion } from './generate.js';
 import { calculateCost } from './estimate-cost.js';
+import { createHash } from 'crypto';
+import { createClient } from 'redis';
+const redis = createClient({ url: process.env.REDIS_URL });
+await redis.connect();
 
 let sessionCostUSD = 0;
 
@@ -45,6 +49,13 @@ export async function ragQuery(question, options = { topK: 5, verbose: false }) 
       chunks,
       metrics: { ...baseMetrics, generationMs: 0, promptTokens: 0, completionTokens: 0, costUSD: 0, sessionCostUSD, orphanCitations: [] }
     };
+  }
+
+  const cacheKey = createHash('md5').update(question + chunks.map(c => c.source).join()).digest('hex');
+  const cached = await redis.get(cacheKey);
+  if (cached) {
+    console.log('[Cache] HIT');
+    return JSON.parse(cached);
   }
 
   const t1 = Date.now();
@@ -93,8 +104,11 @@ export async function ragQuery(question, options = { topK: 5, verbose: false }) 
  
   metrics.sufficient = sufficient;
   const formattedAnswer = formatResponse(answer, sources, topScore);
+  const result = { formattedAnswer, answer, sources, chunksUsed: chunks.length, chunks, metrics };
 
-  return { formattedAnswer, answer, sources, chunksUsed: chunks.length, chunks, metrics };
+  await redis.setEx(cacheKey, 3600, JSON.stringify(result));
+
+  return result;
 }
 
 //Tests end-to-end
