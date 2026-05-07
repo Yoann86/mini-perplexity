@@ -19,12 +19,12 @@ function computeConfidence(chunks) {
 
 function formatResponse(answer, sources, confidence) {
   const sourceList = sources.length > 0
-    ? `\n\n**Sources :**\n${sources.map(s => `[${s.index}] ${s.file}`).join('\n')}`
+    ? `\n\nSources :\n${sources.map(s => `  [${s.index}] ${s.file}`).join('\n')}`
     : '';
   const confidenceInfo = confidence < 0.80
-    ? `\n\n> Note : score de pertinence contextuelle : ${(confidence * 100).toFixed(0)}%.`
+    ? `\n\nNote : score de pertinence contextuelle : ${(confidence * 100).toFixed(0)}%.`
     : '';
-  return `${answer}${sourceList}${confidenceInfo}\n\n---\n*Réponse générée par IA à partir des documents fournis. Vérifiez les sources avant toute décision importante.*`;
+  return `${answer}${sourceList}${confidenceInfo}\n\n---\nRéponse générée par IA à partir des documents fournis. Vérifiez les sources avant toute décision importante.`;
 }
 
 export async function ragQuery(question, options = { topK: 5, verbose: false }) {

@@ -26,10 +26,10 @@ async function main() {
       const { formattedAnswer, metrics } = await ragQuery(question);
       spinner.stop();
       const colored = formattedAnswer
-        .replace('**Sources :**', chalk.bold.yellow('Sources :'))
-        .replace(/> Note :.*/, m => chalk.yellow(m))
+        .replace('Sources :', chalk.bold.yellow('Sources :'))
+        .replace(/Note :.*/, m => chalk.yellow(m))
         .replace('---', chalk.gray('---'))
-        .replace(/\*Réponse générée.*\*/, m => chalk.gray(m));
+        .replace(/Réponse générée.*/, m => chalk.gray(m));
       console.log('\n' + colored);
       console.log(chalk.gray(`\nScore moyen : ${metrics.avgScore.toFixed(2)} | Coût : $${metrics.costUSD.toFixed(4)}`));
     }

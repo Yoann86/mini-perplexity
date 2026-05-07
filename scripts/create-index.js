@@ -86,7 +86,6 @@ async function embedAndIndex(chunks) {
 }
 
 // --- Point d'entrée ---
-
 async function main() {
   const INDEX_NAME = process.env.PINECONE_INDEX_NAME;
   const CORPUS_DIR = './corpus';
