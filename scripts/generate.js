@@ -1,6 +1,7 @@
 import 'dotenv/config';
+import { callChat, withRetry, llmBreaker } from './resilience.js';
 
-// Retourne la réponse en texte (string)
+// Retourne { answer, usage }
 export async function generateCompletion(query, context) {
 
   const contextString = context
@@ -15,24 +16,13 @@ export async function generateCompletion(query, context) {
   Contexte :
   ${contextString}`;
 
-  const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${process.env.MISTRAL_API_KEY}`
-    },
-    body: JSON.stringify({
-      model: 'mistral-small-latest',
-      temperature: 0.1,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: query }
-      ]
-    })
-  });
-  
-  const data = await response.json();
-  
-  return {answer: data.choices[0].message.content, usage: data.usage};
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: query }
+  ];
+
+  const data = await llmBreaker.call(() => withRetry(() => callChat(messages, { temperature: 0.1,max_tokens: 500 })));
+
+  return { answer: data.choices[0].message.content, usage: data.usage };
 
 }

@@ -1,23 +1,12 @@
 import 'dotenv/config';
+import { callEmbedding, withRetry, embeddingBreaker } from './resilience.js';
 
 // Retourne [{ text, source, score, chunkIndex }], filtré score >= 0.5
 export async function retrieveContext(query, topK = 5) {
 
   if (!query.trim()) {return []};
 
-  const url = `https://api.mistral.ai/v1/embeddings`;
-  const llmResponse = await fetch(url, {
-    method: 'POST',
-    headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.MISTRAL_API_KEY}`
-    },
-    body: JSON.stringify({
-        model: "mistral-embed",
-        input: query,
-    })
-  });
-  const data = await llmResponse.json();
+  const data = await embeddingBreaker.call(() => withRetry(() => callEmbedding(query)));
   const queryVector = data.data[0].embedding;
 
   const pineconeResponse = await fetch(`${process.env.PINECONE_INDEX_HOST}/query`, {

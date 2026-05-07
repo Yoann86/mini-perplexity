@@ -6,6 +6,7 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const pdfParse = require('pdf-parse');
 import 'dotenv/config';
+import { callEmbedding, withRetry, embeddingBreaker } from './resilience.js';
 
 const pinecone = new Pinecone({ apiKey: process.env.PINECONE_API_KEY });
 
@@ -16,7 +17,6 @@ const BATCH_SIZE = 50;    // vecteurs par upsert Pinecone
 const EMBED_CONCURRENCY = 2; // appels d'embedding en parallèle max
 
 // --- Fonctions utilitaires ---
-
 function chunkWithOverlap(text, size, overlap) {
   if (!text || text.trim().length === 0) return [];
   if (overlap >= size) throw new Error('overlap doit être inférieur à chunkSize');
@@ -33,13 +33,6 @@ function chunkWithOverlap(text, size, overlap) {
 
 // Lit tous les .txt/.md/.pdf de dir, retourne [{ filename, text }]
 async function loadCorpus(dir) {
-  // TODO : lire les fichiers du dossier avec readdirSync
-  // TODO : filtrer .txt, .md, .pdf
-  // TODO : pour chaque fichier, extraire le texte :
-  //        - .pdf → pdfParse(readFileSync(path)).text
-  //        - autres → readFileSync(path, 'utf-8')
-  // TODO : retourner [{ filename, text }]
-
   const files = readdirSync(dir)
     .filter( file => file.endsWith('.txt') || file.endsWith('.pdf') || file.endsWith('.md'))
     .map(async file => {
@@ -51,56 +44,13 @@ async function loadCorpus(dir) {
   return await Promise.all(files);
 }
 
-async function embedText(text) {
-  const url = `https://api.mistral.ai/v1/embeddings`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.MISTRAL_API_KEY}`
-    },
-    body: JSON.stringify({
-        model: "mistral-embed",
-        input: text,
-    })
-  });
-  const data = await response.json();
-  return data.data[0].embedding;
-}
-
-
 async function embedBatch(texts) {
-  const url = `https://api.mistral.ai/v1/embeddings`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.MISTRAL_API_KEY}`
-    },
-    body: JSON.stringify({
-        model: "mistral-embed",
-        input: texts,
-    })
-  });
-  const data = await response.json();
-  if (!data.data) {
-    if (data.raw_status_code === 429) {
-      await new Promise(r => setTimeout(r, 2000));
-      return embedBatch(texts);
-    }
-    throw new Error(`Erreur API Mistral: ${data.message}`);
-  }
+  const data = await embeddingBreaker.call(() => withRetry(() => callEmbedding(texts)));
   return data.data.map(d => d.embedding);
 }
 
 
 async function embedAndIndex(chunks) {
-  // TODO : boucle par groupes de EMBED_CONCURRENCY
-  // TODO : Promise.all(group.map(c => embedText(c.text)))
-  // TODO : construire vecteurs { id: `${filename}-chunk-${chunkIndex}`, values, metadata: { text, source, chunkIndex } }
-  // TODO : upsert par lots de BATCH_SIZE → POST PINECONE_INDEX_HOST/vectors/upsert
-  // TODO : afficher progression "  Upsert X/Y..."
-
   const vectors = [];
   console.log("Indexation en cours...")
 
@@ -116,7 +66,6 @@ async function embedAndIndex(chunks) {
       metadata: { text: chunk.text, source: chunk.filename, chunkIndex: i + j }
     }));
       vectors.push(...batchVectors);
-      await new Promise(r => setTimeout(r, 1000));
     }
 
   for (let i = 0; i < vectors.length; i += BATCH_SIZE) {

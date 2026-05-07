@@ -28,15 +28,14 @@ function estimateTokens(text) {
 function estimateCost(text, providerName) {
     const provider = PROVIDER_COST.find(p => p.name === providerName);
     if (!provider) return null;
-    const tokens = estimateTokens(text);
-    const cost = (tokens * provider.pricePerMillionInput / 1e6).toFixed(8);
-    const cost1000 = (tokens * provider.pricePerMillionInput / 1e6 * 1000).toFixed(5);
+        const tokens = estimateTokens(text);
+        const cost = (tokens * provider.pricePerMillionInput / 1e6).toFixed(8);
+        const cost1000 = (tokens * provider.pricePerMillionInput / 1e6 * 1000).toFixed(5);
     return { cost, cost1000 };
 }
 
 export function calculateCost(promptTokens, completionTokens, providerName = 'Mistral small') {
     const provider = PROVIDER_COST.find(provider => provider.name === providerName);
     if (!provider) throw new Error(`Provider inconnu : ${providerName}`);
-    return (promptTokens * provider.pricePerMillionInput / 1e6)
-         + (completionTokens * provider.pricePerMillionOutput / 1e6);
+    return (promptTokens * provider.pricePerMillionInput / 1e6) + (completionTokens * provider.pricePerMillionOutput / 1e6);
 }
